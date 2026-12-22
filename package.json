@@ -4,7 +4,7 @@
   "description": "This is my portfolio made with threeJS, HTML, and CSS",
   "scripts": {
     "dev": "parcel ./src/index.html --open",
-    "build": "parcel build ./src/index.html"
+    "build": "parcel build ./src/index.html && cp -r static/. dist/"
   },
   "keywords": [],
   "author": "julianojosoa13",
