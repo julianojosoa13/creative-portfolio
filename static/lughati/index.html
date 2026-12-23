@@ -22,6 +22,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 #cam,#gl{position:fixed;inset:0;width:100%;height:100%}
 #cam{object-fit:cover}
 #gl{touch-action:none;cursor:grab}
+html.xr,html.xr body{background:transparent}
+html.xr body{touch-action:none}
+html.xr #gl,html.xr #cam,html.xr #wide{display:none}
 header{position:fixed;inset:0 0 auto;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 0;display:grid;justify-items:center;text-align:center;pointer-events:none}
 header div{background:var(--paper);border:2.5px solid var(--ink);border-radius:20px;padding:8px 20px 10px;max-width:440px}
 h1{margin:0;font-size:clamp(26px,7vw,34px);font-weight:800;line-height:1.25}
@@ -67,6 +70,7 @@ nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;st
 <button id="snd" aria-label="Écouter"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 010 6M19 6.500a8 8 0 010 11"/></svg></button>
 <button id="wide" aria-label="Voir tout le livre" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v13"/></svg></button>
 <button id="ar" aria-label="Poser le livre dans la pièce avec la caméra" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/></svg></button>
+<button id="move" aria-label="Déplacer le livre" hidden><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
 </nav>
 </footer>
 
@@ -143,7 +147,7 @@ const cap=(r,e=.05)=>u=>r*Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,1-Math.min(
 const MIM=curve([[-.44,.6,.0],[-.2,.93,0],[.12,.98,0],[.4,.7,0],[.56,.32,0],[.4,.16,0],[.1,.24,0],[-.2,.16,0],[-.42,-.1,0],[-.46,-.5,0],[-.4,-1.02,0]],110);
 const mimR=u=>.15*(u>.75?1-(u-.75)*2.300:1);
 const MIMT=tube(MIM,mimR,16),MIMG=tube(MIM,()=>.03,8);
-const RING=tube(curve(Array.from({length:25},(_,i)=>[Math.cos(i/24*T2),Math.sin(i/24*T2),0]),48),()=>.24,10);
+const CIRC=curve(Array.from({length:25},(_,i)=>[Math.cos(i/24*T2),Math.sin(i/24*T2),0]),48),RING=tube(CIRC,()=>.24,10),RET=tube(CIRC,()=>.025,8);
 const BAN=tube(curve([[-.62,.42,0],[-.42,.02,0],[0,-.18,0],[.42,.02,0],[.6,.4,0]],30),u=>.05+.15*Math.pow(Math.sin(Math.PI*Math.min(1,Math.max(0,u))),.6),12);
 const HOOK=tube(curve([[0,1.1,0],[0,.5,0],[0,.1,0],[.06,-.06,0],[.2,-.08,0],[.27,.05,0]],24),cap(.035,.04),10);
 const TAIL=tube(curve([[0,0,0],[-.12,.08,0],[-.16,.24,0]],10),u=>.07*(1-u*.8),8),HORN=tube(curve([[0,0,0],[-.04,.16,0],[-.17,.27,0]],10),u=>.055*(1-u*.9),8);
@@ -266,15 +270,51 @@ cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.cl
 cv.onpointermove=e=>{const a=pts.get(e.pointerId);if(!a)return;const dx=e.clientX-a[0],dy=e.clientY-a[1];pts.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
   if(pts.size===2){const [m,n]=[...pts.values()],l=Math.hypot(m[0]-n[0],m[1]-n[1]);if(pin)view.zoom=Math.min(1.5,Math.max(.5,view.zoom*pin/l));pin=l;return}
   if(moved>8){view.yaw=Math.max(-1.3,Math.min(1.3,view.yaw-dx*.006));view.pitch=Math.max(.28,Math.min(1.4,view.pitch+dy*.005))}};
-cv.onpointerup=e=>{pts.delete(e.pointerId);if(moved>8)return;let b=null,bd=80;for(const o of items){const s=proj([o.pos[0],o.pos[1]+o.h,o.pos[2]]),d=Math.hypot(s[0]-e.clientX,s[1]-e.clientY);if(d<bd){bd=d;b=o}}if(b)tap(b)};
+const pick=(x,y)=>{let b=null,bd=80;for(const o of items){const s=proj([o.pos[0],o.pos[1]+o.h,o.pos[2]]),d=Math.hypot(s[0]-x,s[1]-y);if(d<bd){bd=d;b=o}}return b};
+cv.onpointerup=e=>{pts.delete(e.pointerId);if(moved>8)return;const b=pick(e.clientX,e.clientY);if(b)tap(b)};
 cv.onpointercancel=e=>pts.delete(e.pointerId);
 cv.addEventListener('wheel',e=>{e.preventDefault();view.zoom=Math.min(1.5,Math.max(.5,view.zoom*Math.exp(e.deltaY*.001)))},{passive:false});
 
-/* camera view: only when the page is hosted on its own https address */
-if(!window.claude&&navigator.mediaDevices?.getUserMedia)$('ar').hidden=false;
-$('ar').onclick=async()=>{const v=$('cam');if(arOn){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null;v.hidden=true;arOn=false}
-  else try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});v.hidden=false;await v.play();arOn=true;$('hint').textContent='Vise une table : le livre se pose devant toi.'}catch{$('hint').textContent='La caméra n’est pas disponible ici.'}
-  $('ar').setAttribute('aria-pressed',arOn)};
+/* AR: WebXR surface detection where the browser has it (Chrome on Android, via ARCore),
+   otherwise a plain camera view behind the book. Only when the page is hosted on its own https address. */
+let xs=null,xref=null,xhit=null,xpos=null,xyaw=0,xsc=.055,placed=false,xok=false,xmsg=-1,XPV;
+if(!window.claude){
+  if(navigator.mediaDevices?.getUserMedia)$('ar').hidden=false;
+  navigator.xr?.isSessionSupported('immersive-ar').then(ok=>{xok=ok;if(ok)$('ar').hidden=false}).catch(()=>{})}
+async function camera(){const v=$('cam');if(arOn){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.hidden=true;arOn=false}
+  else try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});v.hidden=false;await v.play();arOn=true;$('hint').textContent='Caméra : le livre flotte devant toi.'}catch{$('hint').textContent='La caméra n’est pas disponible ici.'}
+  $('ar').setAttribute('aria-pressed',arOn)}
+const xhint=n=>{if(n===xmsg)return;xmsg=n;$('hint').textContent=n?'Touche l’écran pour poser le livre ici.':'Montre une table et bouge doucement le téléphone…'};
+const place=()=>{if(!xs||placed||xmsg!==1)return;placed=true;beep([520,660]);$('hint').textContent='Livre posé ! Pince avec deux doigts pour changer sa taille.'};
+async function startXR(){
+  let s;try{s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:document.body}})}
+  catch{return camera()}
+  xs=s;arOn=true;placed=false;xpos=null;xmsg=-1;document.documentElement.classList.add('xr');$('move').hidden=false;$('ar').setAttribute('aria-pressed',true);
+  s.addEventListener('end',()=>{xs=xref=xhit=xpos=null;arOn=placed=false;document.documentElement.classList.remove('xr');$('labels').style.visibility='';$('move').hidden=true;
+    $('ar').setAttribute('aria-pressed',false);gl.bindFramebuffer(gl.FRAMEBUFFER,null);hud();requestAnimationFrame(frame)});
+  if(!s.domOverlayState)s.addEventListener('select',place);
+  try{await gl.makeXRCompatible();s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl,{alpha:true,antialias:true,stencil:true})});
+    xref=await s.requestReferenceSpace('local');xhit=await s.requestHitTestSource({space:await s.requestReferenceSpace('viewer')});xhint(0);s.requestAnimationFrame(xrFrame)}
+  catch{s.end().finally(()=>setTimeout(()=>$('hint').textContent='La réalité augmentée n’a pas pu démarrer.',0))}}
+function xrFrame(now,fr){
+  const s=fr.session;s.requestAnimationFrame(xrFrame);
+  const pose=fr.getViewerPose(xref);if(!pose)return;
+  const L=s.renderState.baseLayer;gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);
+  const c=pose.transform.position,cam=[c.x,c.y,c.z];
+  if(!placed&&xhit){let ok=0;for(const r of fr.getHitTestResults(xhit)){const tf=r.getPose(xref)?.transform;if(!tf)continue;const q=tf.orientation;
+      if(1-2*(q.x*q.x+q.z*q.z)<.8)continue; /* surface normal must point up: tables and floors, not walls */
+      xpos=[tf.position.x,tf.position.y,tf.position.z];xyaw=Math.atan2(cam[0]-xpos[0],cam[2]-xpos[2]);ok=1;break}
+    xhint(ok)}
+  for(const v of pose.views){const vp=L.getViewport(v);gl.viewport(vp.x,vp.y,vp.width,vp.height);render(now,{P:v.projectionMatrix,V:v.transform.inverse.matrix,cam})}}
+$('ar').onclick=()=>xs?xs.end():(xok&&!arOn?startXR():camera());
+$('move').onclick=()=>{placed=false;xmsg=-1};
+/* touches on the AR view: tap to place, then tap objects; pinch to resize */
+const xp=new Map();let xm=0,xpn=0;
+addEventListener('pointerdown',e=>{if(!xs||e.target.closest?.('button,input'))return;xp.set(e.pointerId,[e.clientX,e.clientY]);if(xp.size===1)xm=0;xpn=0});
+addEventListener('pointermove',e=>{const a=xp.get(e.pointerId);if(!xs||!a)return;xm+=Math.abs(e.clientX-a[0])+Math.abs(e.clientY-a[1]);xp.set(e.pointerId,[e.clientX,e.clientY]);
+  if(xp.size===2){const [m,n]=[...xp.values()],l=Math.hypot(m[0]-n[0],m[1]-n[1]);if(xpn)xsc=Math.min(.15,Math.max(.025,xsc*l/xpn));xpn=l}});
+addEventListener('pointerup',e=>{if(!xp.delete(e.pointerId)||!xs||xm>8)return;if(!placed)place();else{const b=pick(e.clientX,e.clientY);if(b)tap(b)}});
+addEventListener('pointercancel',e=>xp.delete(e.pointerId));
 
 /* ---------- drawing ---------- */
 let VP,cw=1,ch=1;
@@ -288,16 +328,24 @@ let Q=[];const put=(m,M,c,n)=>Q.push([m,M,c,n]);
 const tx=(t,u=0)=>{gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,t.t)};
 const PROPS=[...OBJ.pencil().map(a=>[a.m,mul(trs([-3.3,-.12,-3.35],[0,.12,-Math.PI/2],[1.3,1.3,1.3]),a.M),a.c]),[BX,trs([.6,-.08,-3.3],[0,.3,0],[.42,.26,.42]),C.white],[BX,trs([.99,-.08,-3.42],[0,.3,0],[.42,.26,.42]),C.blue]];
 
-function frame(now){
-  requestAnimationFrame(frame);const t=now/1000,dt=Math.min(.05,t-(frame.l??t));frame.l=t;
-  const w=innerWidth,h=innerHeight,dp=Math.min(2,devicePixelRatio||1);if(cv.width!==(w*dp|0)||cv.height!==(h*dp|0)){cv.width=w*dp;cv.height=h*dp}cw=w;ch=h;
+function frame(now){if(xs)return;requestAnimationFrame(frame);render(now)}
+function render(now,xv){
+  const t=now/1000,dt=Math.min(.05,t-(frame.l??t));frame.l=t;
+  const w=innerWidth,h=innerHeight;cw=w;ch=h;let vd;
+  if(xv){ /* AR: the book stands on the detected surface; 1 book unit = xsc metres */
+    if(!xpos){gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);$('labels').style.visibility='hidden';return}
+    $('labels').style.visibility='';XPV=mul(xv.P,xv.V);
+    VP=mul(XPV,mul(trs(xpos,[0,xyaw,0],[xsc,xsc,xsc]),trs([0,.2,0])));vd=Math.hypot(...sub(xv.cam,xpos))/xsc;
+  }else{
+  const dp=Math.min(2,devicePixelRatio||1);if(cv.width!==(w*dp|0)||cv.height!==(h*dp|0)){cv.width=w*dp;cv.height=h*dp}
   gl.viewport(0,0,cv.width,cv.height);
   /* camera */
   const asp=w/h,tan=Math.tan(.33),land=asp>1.05,both=wide||land,hw=both?3.5:1.85,gx=wide?0:land?-.35:-1.5;
   const dg=Math.max(hw/(tan*asp)+1.3,land?8.6:7.2)*view.zoom,k=calm?1:1-Math.exp(-dt*7);
   view.tx+=(gx-view.tx)*k;view.d+=(dg-view.d)*k;
   const ty=land?.35:.45,e=[view.tx+Math.sin(view.yaw)*Math.cos(view.pitch)*view.d,ty+Math.sin(view.pitch)*view.d,Math.cos(view.yaw)*Math.cos(view.pitch)*view.d];
-  VP=mul(persp(.66,asp,.5,70),look(e,[view.tx,ty,land?.1:0]));gl.uniformMatrix4fv(U.V,false,VP);
+  VP=mul(persp(.66,asp,.5,70),look(e,[view.tx,ty,land?.1:0]));vd=view.d}
+  gl.uniformMatrix4fv(U.V,false,VP);
   /* transitions */
   pop+=Math.sign(popGoal-pop)*Math.min(Math.abs(popGoal-pop),dt*(popGoal?1.5:4.5));
   if(flip){flip.t+=dt/(calm?.05:.85);if(flip.t>=1){shown=flip.to;flip=null;build();pop=0;popGoal=1}}
@@ -332,10 +380,12 @@ function frame(now){
     draw(flipM,I,C.white,3)}
   for(const b of bits)draw(BX,trs(b.p,[b.r,b.r*.7,0],[.1,.02,.07]),b.c);
   /* ink outlines, then one flat shadow layer */
-  gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);const ow=.0021*view.d;for(const [m,M,c,n] of Q)draw(m,M,C.ink,1,ow,1,n);gl.disable(gl.CULL_FACE);
+  gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);const ow=.0021*vd;for(const [m,M,c,n] of Q)draw(m,M,C.ink,1,ow,1,n);gl.disable(gl.CULL_FACE);
   gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.STENCIL_TEST);gl.stencilFunc(gl.EQUAL,0,255);gl.stencilOp(gl.KEEP,gl.KEEP,gl.INCR);gl.depthMask(false);
   for(const [m,M,c,n] of Q.slice(nb+5))draw(m,mul(SHW,M),[.3,.16,.05],1,0,.24,n);
-  gl.depthMask(true);gl.disable(gl.STENCIL_TEST);
+  gl.depthMask(true);gl.disable(gl.STENCIL_TEST);gl.disable(gl.BLEND);
+  /* AR target ring on the surface until the book is placed */
+  if(xv&&!placed){gl.uniformMatrix4fv(U.V,false,XPV);draw(RET,trs([xpos[0],xpos[1]+.003,xpos[2]],[Math.PI/2,0,0],[.22,.22,.22]),C.white,1)}
 }
 const OBJP=OBJ.pencil();
 build();hud();popGoal=1;requestAnimationFrame(frame);
